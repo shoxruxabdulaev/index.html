@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Новый год 2027</title>
+<style>
+  html, body { margin:0; height:100%; background:#030305; color:#fff; font-family:system-ui, sans-serif; overflow:hidden; }
+  canvas { position:fixed; inset:0; }
+  main { position:relative; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; text-align:center; padding:5vh 16px 16px; box-sizing:border-box; text-shadow:0 0 12px #000, 0 0 24px #000; }
+  h1 { margin:0 0 8px; font-size:clamp(22px, 6vw, 40px); }
+  #timer { font-size:clamp(40px, min(15vw, 13vh), 110px); font-weight:700; font-variant-numeric:tabular-nums; color:#ffd56a; }
+  p { margin:8px 0; font-size:clamp(16px, 4.5vw, 24px); }
+  button { margin-top:8px; padding:10px 28px; font-size:18px; font-weight:700; border:0; border-radius:30px; background:#ffd56a; color:#201400; cursor:pointer; }
+  button[hidden] { display:none; }
+  .appear h1, .appear #timer, .appear p { animation:appear 6s ease-in both; }
+  @keyframes appear { from { opacity:0; } to { opacity:1; } }
+  #gift { position:fixed; inset:0; z-index:5; background:rgba(3,3,8,0.93); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; }
+  #gift[hidden] { display:none; }
+  #gift { overflow:hidden; transition:background 1.5s; }
+  #gift.entered { background:#000; }
+  #box { position:relative; width:min(80vw, 46vh); aspect-ratio:1; transition:transform 1.4s cubic-bezier(.2,.8,.2,1); }
+  #inside { position:absolute; inset:0; border:14px solid var(--box); border-radius:18px; background:#000; box-shadow:0 0 50px var(--box), inset 0 0 40px #000; box-sizing:border-box; }
+  #lid { position:absolute; inset:-3%; border-radius:18px; background:linear-gradient(90deg, transparent 43%, var(--ribbon) 43% 57%, transparent 57%), linear-gradient(transparent 43%, var(--ribbon) 43% 57%, transparent 57%), var(--box); transition:transform 1.2s ease-in, opacity 1.2s ease-in; }
+  .opened #lid { transform:translateY(-90%) rotate(-18deg); opacity:0; }
+  .entered #box { transition:transform 2.2s ease-in, opacity .6s 1.7s; opacity:0; }
+  #deep { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; pointer-events:none; }
+  #flower { position:static; flex:none; width:min(94vw, 62vh); height:min(94vw, 62vh); transform:scale(0); opacity:0; }
+  .entered #flower { transform:scale(1); opacity:1; transition:transform 2.5s 2s ease-out, opacity 1s 2s; }
+  #close { position:absolute; top:12px; right:12px; z-index:1; margin:0; }
+  #flower { width:min(94vw, 55vh); height:auto; aspect-ratio:600/720; transform:none; }
+  .entered #flower { transition:opacity 1s 1.8s; }
+  #percent { margin-top:10px; font-size:18px; color:#ffb8cc; opacity:0; }
+  .entered #percent { opacity:1; transition:opacity 1s 2s; }
+  #read { pointer-events:auto; }
+  #letter { position:absolute; inset:0; z-index:2; display:flex; align-items:center; justify-content:center; padding:20px; box-sizing:border-box; background:rgba(0,0,0,0.75); }
+  #letter[hidden] { display:none; }
+  #paper { width:min(100%, 440px); max-height:85vh; overflow:auto; padding:28px 22px; box-sizing:border-box; border-radius:14px; background:#fff6e5; color:#3b2412; text-align:center; text-shadow:none; animation:unfold .8s ease-out; }
+  @keyframes unfold { from { transform:scaleY(0); } to { transform:scaleY(1); } }
+  #words { white-space:pre-line; font-size:clamp(18px, 5vw, 24px); margin-bottom:16px; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<main>
+  <h1 id="title">До 2027 года осталось</h1>
+  <div id="timer">--:--:--</div>
+  <p id="text">Время по Ташкенту</p>
+  <button id="start">▶ Старт</button>
+</main>
+
+<div id="gift" hidden>
+  <div id="box">
+    <div id="inside"></div>
+    <div id="lid"></div>
+  </div>
+  <div id="deep">
+    <canvas id="flower" width="300" height="300"></canvas>
+    <div id="percent"></div>
+    <button id="read" hidden>💌 Хотите прочитать?</button>
+  </div>
+  <div id="letter" hidden>
+    <div id="paper"><div id="words"></div><button id="fold">Свернуть письмо</button></div>
+  </div>
+  <button id="close">Закрыть</button>
+</div>
+
+<script>
+// ↓↓↓ ВАШИ СЛОВА ВНУТРИ ПОДАРКА (пишите между кавычками ` `, можно в несколько строк)
+const GIFT_TEXT = `Здесь напиши свои слова ❤️`;
+
+// false = убрать кнопку (перед отправкой друзьям)
+const SHOW_BUTTON = true;
+
+const OPEN  = Date.parse('2027-01-01T00:00:00+05:00'); // 00:00 по Ташкенту
+const CLOSE = OPEN + 60 * 60 * 1000;                   // через 1 час
+let shift = 0; // сдвиг времени для предпросмотра
+
+const title = document.getElementById('title');
+const timer = document.getElementById('timer');
+const text  = document.getElementById('text');
+const start = document.getElementById('start');
+const scene = document.getElementById('scene');
+const ctx = scene.getContext('2d');
+const art = document.createElement('canvas'); // здесь рисуется картинка, потом она превращается в цифры
+const a = art.getContext('2d', { willReadFrequently: true });
+const AW = 400, AH = 480;
+art.width = AW;
+art.height = AH;
+const STEP_X = 3.5, STEP_Y = 4.5;
+let state = '', cells = [], snow = [];
+const dimArt = document.createElement('canvas'); // ёлка без света
+dimArt.width = AW;
+dimArt.height = AH;
+const GLOW_TIME = 9000; // за сколько миллисекунд ёлка полностью загорается
+let openedAt = 0, rockets = [], sparks = [], nextRocket = 0;
+
+// постоянный "случайный" генератор, чтобы игрушки не прыгали
+function random(seed) {
+  return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+}
+
+function oval(x, y, rx, ry, color) {
+  a.fillStyle = color;
+  a.beginPath();
+  a.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  a.fill();
+}
+
+function ball(x, y, r, light, dark) {
+  const g = a.createRadialGradient(x - r * 0.35, y - r * 0.35, 1, x, y, r);
+  g.addColorStop(0, '#fff');
+  g.addColorStop(0.3, light);
+  g.addColorStop(1, dark);
+  oval(x, y, r, r, g);
+}
+
+function paint(on, step) {
+  const rnd = random(2027);
+  a.clearRect(0, 0, AW, AH);
+
+  // снег под ёлкой
+  oval(200, 440, 195, 34, '#cbd5e1');
+
+  // ствол
+  a.fillStyle = '#6b4226';
+  a.fillRect(184, 390, 32, 45);
+
+  // хвоя: много веточек
+  for (let i = 0; i < 1500; i++) {
+    const t = Math.sqrt(rnd());                 // 0 = верх, 1 = низ
+    const y = 55 + t * 350;
+    const x = 200 + (rnd() * 2 - 1) * (8 + t * 145);
+    const light = 14 + rnd() * 30;
+    oval(x, y + rnd() * 10, 9, 5, `hsl(${120 + rnd() * 35}, 70%, ${light}%)`);
+  }
+
+  // красные ленты
+  a.lineWidth = 7;
+  a.strokeStyle = on ? '#ef2b2b' : '#7f1d1d';
+  for (const [y, half] of [[135, 45], [200, 75], [270, 108], [345, 140]]) {
+    a.beginPath();
+    a.moveTo(200 - half, y - 14);
+    a.quadraticCurveTo(200, y + 34, 200 + half, y - 2);
+    a.stroke();
+  }
+
+  // игрушки
+  const colors = [['#ff5a5a', '#8b0000'], ['#ffd45a', '#a86400'], ['#5aa8ff', '#0b3a8a'],
+                  ['#ff8ad0', '#9d174d'], ['#f1f5f9', '#64748b']];
+  const balls = [[200,95],[178,130],[222,140],[195,165],[158,185],[240,190],[205,210],[140,235],
+                 [180,245],[232,238],[265,250],[115,295],[162,285],[210,280],[252,305],[290,295],
+                 [90,350],[138,335],[185,348],[228,335],[272,355],[312,348],[115,385],[170,388],
+                 [232,385],[290,390]];
+  balls.forEach(([x, y], i) => {
+    const c = colors[(i + (on ? step : 0)) % colors.length];
+    const r = 11 + rnd() * 5;
+    if (on) ball(x, y, r, c[0], c[1]);
+    else ball(x, y, r, '#94a3b8', '#334155');   // пока не горит
+  });
+
+  // звезда
+  a.fillStyle = on ? '#ffd83d' : '#8a8f98';
+  a.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 14 : 34, ang = -Math.PI / 2 + i * Math.PI / 5;
+    a.lineTo(200 + r * Math.cos(ang), 45 + r * Math.sin(ang));
+  }
+  a.fill();
+
+  // подарки: x, y, ширина, высота, коробка, лента
+  const gifts = [[25,365,48,75,'#7c3aed','#facc15'], [88,400,78,58,'#16a34a','#facc15'],
+                 [175,420,62,45,'#dc2626','#e2e8f0'], [255,405,66,55,'#2563eb','#facc15'],
+                 [325,375,68,62,'#dc2626','#e2e8f0']];
+  for (const [x, y, w, h, box, ribbon] of gifts) {
+    a.fillStyle = '#030305';
+    a.fillRect(x - 4, y - 4, w + 8, h + 8);
+    a.fillStyle = box;
+    a.fillRect(x, y, w, h);
+    a.fillStyle = ribbon;
+    a.fillRect(x + w / 2 - 6, y, 12, h);
+    a.fillRect(x, y + 10, w, 9);
+    oval(x + w / 2 - 11, y - 5, 11, 7, ribbon);
+    oval(x + w / 2 + 11, y - 5, 11, 7, ribbon);
+  }
+}
+
+// превращаем картинку в цифры: у каждой цифры есть тусклый и яркий цвет
+function buildTree() {
+  if (state === 'closed') { cells = []; return; }
+  paint(false, 0);
+  const d = dimArt.getContext('2d');
+  d.clearRect(0, 0, AW, AH);
+  d.drawImage(art, 0, 0);
+  const dim = a.getImageData(0, 0, AW, AH).data;
+  paint(true, 0);
+  const lit = a.getImageData(0, 0, AW, AH).data;
+  const rgb = (data, i) => `rgb(${data[i]},${data[i + 1]},${data[i + 2]})`;
+  const old = new Map(cells.map(c => [c[0] + ':' + c[1], c[4]]));
+  cells = [];
+  for (let y = 0; y < AH; y += STEP_Y) {
+    for (let x = 0; x < AW; x += STEP_X) {
+      const i = (Math.floor(y) * AW + Math.floor(x)) * 4;
+      if (lit[i + 3] < 100) continue;
+      const digit = old.get(x + ':' + y) ?? Math.floor(Math.random() * 10);
+      cells.push([x, y, rgb(dim, i), rgb(lit, i), digit]);
+    }
+  }
+}
+
+// лампочки гирлянды: идут по веткам сверху вниз
+const bulbs = [];
+[[112, 34], [160, 55], [228, 88], [305, 122], [378, 150]].forEach(([y, half], row) => {
+  const count = 5 + row * 3;
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    bulbs.push({ x: 200 - half + 2 * half * t + (Math.random() - 0.5) * 8,
+                 y: y + Math.sin(t * Math.PI) * 16 + (Math.random() - 0.5) * 8,
+                 hue: [45, 0, 210, 320, 45][Math.floor(Math.random() * 5)],
+                 delay: (row + Math.random()) / 6, phase: Math.random() * 6 });
+  }
+});
+
+function glow(x, y, r, hue, strength) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `hsla(${hue}, 100%, 90%, ${strength})`);
+  g.addColorStop(0.3, `hsla(${hue}, 100%, 60%, ${strength * 0.6})`);
+  g.addColorStop(1, `hsla(${hue}, 100%, 50%, 0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+// взрыв салюта в точке (x, y)
+function explode(x, y, hue) {
+  const power = Math.min(innerWidth, innerHeight) / 200;
+  for (let i = 0; i < 70; i++) {
+    const angle = Math.random() * Math.PI * 2, v = power * (0.3 + Math.random() * 0.9);
+    sparks.push({ x, y, vx: Math.cos(angle) * v, vy: Math.sin(angle) * v,
+                  life: 1, hue, d: Math.floor(Math.random() * 10) });
+  }
+}
+
+// ПОДАРКИ: x, y, ширина, высота, цвет коробки, цвет ленты
+const GIFTS = [[25,365,48,75,'#7c3aed','#facc15'], [88,400,78,58,'#16a34a','#facc15'],
+               [175,420,62,45,'#dc2626','#e2e8f0'], [255,405,66,55,'#2563eb','#facc15'],
+               [325,375,68,62,'#dc2626','#e2e8f0']];
+const gift = document.getElementById('gift');
+const box = document.getElementById('box');
+let view = null; // где сейчас стоит ёлка на экране
+let giftTimer = 0;
+document.getElementById('words').textContent = GIFT_TEXT;
+
+// живые розы из цифр: корни, потом листья, потом бутоны раскрываются
+const flower = document.getElementById('flower');
+const f = flower.getContext('2d');
+flower.width = 600;
+flower.height = 720;
+const GROW_TIME = 12000; // за сколько миллисекунд вырастает цветок
+let growStart = 0, growFrame = 0;
+
+// рисует картинку функцией draw и превращает её в цифры
+function digitArt(draw) {
+  const c = document.createElement('canvas');
+  c.width = 600;
+  c.height = 720;
+  const g = c.getContext('2d');
+  g.lineCap = 'round';
+  draw(g);
+  const data = g.getImageData(0, 0, 600, 720).data;
+  const out = document.createElement('canvas');
+  out.width = 600;
+  out.height = 720;
+  const o = out.getContext('2d');
+
+  // свечение: сильно уменьшенная копия, растянутая обратно
+  const small = document.createElement('canvas');
+  small.width = 40;
+  small.height = 48;
+  small.getContext('2d').drawImage(c, 0, 0, 40, 48);
+  o.globalAlpha = 0.45;
+  o.drawImage(small, 0, 0, 600, 720);
+  o.globalAlpha = 1;
+
+  // мозаика из символов: тёмная клетка + яркий знак, по краям линии
+  const at = (x, y) => {
+    if (x < 0 || y < 0 || x >= 600 || y >= 720) return 0;
+    const i = (Math.floor(y) * 600 + Math.floor(x)) * 4;
+    return data[i + 3] < 120 ? 0 : (data[i] * 0.3 + data[i + 1] * 0.6 + data[i + 2] * 0.1) + 20;
+  };
+  const chars = '0123456789';
+  o.font = 'bold 7px monospace';
+  o.textAlign = 'center';
+  for (let y = 0; y < 720; y += 5) {
+    for (let x = 0; x < 600; x += 3.8) {
+      const i = (Math.floor(y + 3) * 600 + Math.floor(x + 2)) * 4;
+      if (data[i + 3] < 120) continue;
+      const [r, gr, bl] = [data[i], data[i + 1], data[i + 2]];
+      o.fillStyle = `rgba(${r * 0.45},${gr * 0.45},${bl * 0.45},0.9)`;
+      o.fillRect(x, y, 3.8, 5);
+      const gx = at(x + 6, y + 3) - at(x - 2, y + 3), gy = at(x + 2, y + 8) - at(x + 2, y - 2);
+      let symbol = chars[Math.floor(Math.random() * chars.length)];
+      if (Math.hypot(gx, gy) > 70) { // край лепестка
+        const angle = (Math.atan2(gy, gx) * 180 / Math.PI + 180) % 180;
+        symbol = angle < 22 || angle >= 158 ? '|' : angle < 68 ? '/' : angle < 112 ? '-' : '\\';
+      }
+      const light = v => Math.min(255, Math.round(v * 1.1 + 8));
+      o.fillStyle = `rgb(${light(r)},${light(gr)},${light(bl)})`;
+      o.fillText(symbol, x + 2.25, y + 5);
+    }
+  }
+  return out;
+}
+
+// летающие искры вокруг роз
+const embers = Array.from({ length: 70 }, () => ({
+  x: Math.random() * 600, y: Math.random() * 500, v: 6 + Math.random() * 18, phase: Math.random() * 6
+}));
+
+const parts = (() => {
+  let g, seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const art = draw => digitArt(ctx2 => { g = ctx2; draw(); });
+
+  function line(points, width, color) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(points[0], points[1]);
+    g.quadraticCurveTo(...points.slice(2));
+    g.stroke();
+  }
+  function leaf(x, y, angle, len) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.fillStyle = '#2f7d4c';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(len * 0.5, -len * 0.38, len, 0);
+    g.quadraticCurveTo(len * 0.5, len * 0.38, 0, 0);
+    g.fill();
+    g.strokeStyle = '#8fd6a5';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(len * 0.85, 0);
+    g.stroke();
+    g.restore();
+  }
+  // один лепесток: тёмный у основания, светлый по краю
+  function petal(x, y, angle, len, width) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    const color = g.createLinearGradient(0, 0, len, 0);
+    color.addColorStop(0, '#4a0626');
+    color.addColorStop(0.55, '#b92e62');
+    color.addColorStop(1, '#f79ab8');
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.bezierCurveTo(len * 0.3, -width, len * 1.05, -width * 0.85, len, -width * 0.1);
+    g.bezierCurveTo(len * 1.1, width * 0.8, len * 0.3, width, 0, 0);
+    g.fill();
+    g.strokeStyle = 'rgba(255,190,212,0.8)';
+    g.lineWidth = 2;
+    g.stroke();
+    g.restore();
+  }
+  function rose(x, y, r) {
+    // тонкие завитые ленты вокруг цветка
+    for (let i = 0; i < 9; i++) {
+      let angle = i * Math.PI * 2 / 9 + rnd() * 0.5;
+      let px = x + Math.cos(angle) * r * 0.95, py = y + Math.sin(angle) * r * 0.95;
+      const turn = (i % 2 ? 1 : -1) * (0.05 + rnd() * 0.05);
+      g.strokeStyle = i % 3 ? '#e2739b' : '#ffd9e6';
+      g.lineWidth = 4.5;
+      g.beginPath();
+      g.moveTo(px, py);
+      for (let k = 0; k < 34; k++) {
+        angle += turn * (k / 8);            // чем дальше, тем сильнее закручивается
+        px += Math.cos(angle) * r * 0.028;
+        py += Math.sin(angle) * r * 0.028;
+        g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+    // много слоёв лепестков: снаружи тёмные, в центре тёплые
+    [[8, 1, 0.55], [8, 0.84, 0.5], [7, 0.68, 0.46], [6, 0.52, 0.4], [5, 0.37, 0.3]].forEach(([n, size, wide], ring) => {
+      for (let i = 0; i < n; i++) {
+        petal(x, y, i * Math.PI * 2 / n + ring * 0.55 + rnd() * 0.35, r * size * (0.88 + rnd() * 0.22), r * wide);
+      }
+    });
+    const core = g.createRadialGradient(x, y, 0, x, y, r * 0.3);
+    core.addColorStop(0, '#ffe2a6');
+    core.addColorStop(0.6, '#e8876f');
+    core.addColorStop(1, '#a3264f');
+    g.fillStyle = core;
+    g.beginPath();
+    g.arc(x, y, r * 0.27, 0, Math.PI * 2);
+    g.fill();
+    for (let i = 0; i < 8; i++) {           // свёрнутые лепестки в серединке
+      g.strokeStyle = i % 2 ? '#fff0cf' : '#c2456a';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(x + rnd() * 6 - 3, y + rnd() * 6 - 3, r * (0.04 + i * 0.033), i * 2.3, i * 2.3 + 3.5);
+      g.stroke();
+    }
+  }
+
+  const stems = art(() => {
+    line([300, 710, 285, 440, 302, 195], 10, '#8a4a4a');
+    line([292, 710, 290, 480, 165, 325], 8, '#3f8f5a');
+    line([308, 710, 315, 500, 440, 352], 8, '#3f8f5a');
+  });
+  const leaves = [[290, 540, Math.PI + 0.45, 160], [308, 500, -0.6, 140], [298, 620, -0.3, 135]]
+    .map(([x, y, angle, len]) => ({ x, y, image: art(() => leaf(x, y, angle, len)) }));
+  const roses = [[165, 325, 112], [440, 352, 104], [302, 195, 126]]
+    .map(([x, y, r]) => ({ x, y, image: art(() => rose(x, y, r)) }));
+  return { stems, leaves, roses };
+})();
+
+// рисует картинку, увеличенную и повёрнутую вокруг точки (x, y)
+function place(image, x, y, size, turn) {
+  if (size <= 0) return;
+  f.save();
+  f.translate(x, y);
+  f.rotate(turn);
+  f.scale(size, size);
+  f.drawImage(image, -x, -y);
+  f.restore();
+}
+
+function grow(now) {
+  const p = 1; // цветок сразу раскрыт и плавно появляется за 1 секунду
+  const part = (from, to) => Math.min(Math.max((p - from) / (to - from), 0), 1);
+  f.clearRect(0, 0, 600, 720);
+
+  f.save(); // всё над землёй слегка качается, как от ветра
+  f.translate(300, 700);
+  f.rotate(Math.sin(now / 1300) * 0.025 * p);
+  f.translate(-300, -700);
+
+  // 2. стебли тянутся вверх, потом листья
+  const stemTop = 710 - 555 * part(0, 0.4);
+  if (p > 0) f.drawImage(parts.stems, 0, stemTop, 600, 710 - stemTop, 0, stemTop, 600, 710 - stemTop);
+  parts.leaves.forEach((l, i) => place(l.image, l.x, l.y, part(0.2 + i * 0.07, 0.45 + i * 0.07),
+    Math.sin(now / 700 + i) * 0.04));
+
+  // 3. бутоны раскрываются
+  parts.roses.forEach((r, i) => {
+    const t = part(0.45 + i * 0.05, 0.9 + i * 0.05);
+    if (p < 0.45 + i * 0.05) return;
+    const open = t * t * (3 - 2 * t);
+    f.shadowColor = '#ff6fa5';
+    f.shadowBlur = 18 * open;
+    place(r.image, r.x, r.y, (0.18 + 0.82 * open) * (1 + Math.sin(now / 900 + i) * 0.015), (open - 1) * 1.6);
+    f.shadowBlur = 0;
+  });
+  f.restore();
+
+  // искры появляются, когда розы раскрываются
+  const shine = part(0.6, 1);
+  if (shine > 0) {
+    f.font = '11px monospace';
+    for (const [i, e] of embers.entries()) {
+      const y = 500 - ((500 - e.y + now / 1000 * e.v) % 500);
+      const twinkle = 0.5 + 0.5 * Math.sin(now / 300 + e.phase);
+      f.fillStyle = `rgba(255,${180 + (i % 3) * 30},200,${shine * twinkle})`;
+      f.fillText(i % 5 ? '·' : '+', e.x + Math.sin(now / 900 + e.phase) * 10, y);
+    }
+  }
+
+  if (now > growStart) read.hidden = false; // кнопка письма
+  if (!gift.hidden) growFrame = requestAnimationFrame(grow);
+}
+
+const read = document.getElementById('read');
+const letter = document.getElementById('letter');
+read.addEventListener('click', () => { letter.hidden = false; });
+document.getElementById('fold').addEventListener('click', () => { letter.hidden = true; });
+
+// подарок летит к вам и открывается
+function openGift([x, y, w, h, color, ribbon]) {
+  gift.hidden = false;
+  gift.classList.remove('opened', 'entered');
+  gift.style.setProperty('--box', color);
+  gift.style.setProperty('--ribbon', ribbon);
+  cancelAnimationFrame(growFrame);
+  read.hidden = true;
+  letter.hidden = true;
+  f.clearRect(0, 0, 600, 720);
+  document.getElementById('percent').textContent = '';
+  box.style.transition = 'none';
+  box.style.transform = 'none';
+  const r = box.getBoundingClientRect();
+  const dx = view.x + (x + w / 2) * view.k - (r.left + r.width / 2);
+  const dy = view.y + (y + h / 2) * view.k - (r.top + r.height / 2);
+  box.style.transform = `translate(${dx}px, ${dy}px) scale(${w * view.k / r.width}) rotate(-25deg)`;
+  box.getBoundingClientRect();
+  box.style.transition = '';
+  box.style.transform = 'none';
+  clearTimeout(giftTimer);
+  giftTimer = setTimeout(() => {
+    gift.classList.add('opened');        // крышка открылась, внутри чёрное
+    giftTimer = setTimeout(() => {       // залезаем внутрь
+      gift.classList.add('entered');
+      box.style.transform = 'scale(9)';
+      growStart = performance.now() + 2200;
+      growFrame = requestAnimationFrame(grow);
+    }, 2000);
+  }, 1500);
+}
+
+function closeGift() {
+  clearTimeout(giftTimer);
+  cancelAnimationFrame(growFrame);
+  gift.hidden = true;
+}
+document.getElementById('close').addEventListener('click', closeGift);
+
+// нажали на экран: ракета летит снизу и взрывается, потом перезарядка
+const COOLDOWN = 3000; // 3 секунды
+let readyAt = 0;
+addEventListener('pointerdown', e => {
+  const now = performance.now();
+  if (state === 'closed' || e.target === start || !gift.hidden) return;
+  if (state === 'open' && view) { // нажали на подарок?
+    const x = (e.clientX - view.x) / view.k, y = (e.clientY - view.y) / view.k;
+    const found = GIFTS.find(([gx, gy, w, h]) => x > gx - 6 && x < gx + w + 6 && y > gy - 14 && y < gy + h + 6);
+    if (found) { openGift(found); return; }
+  }
+  // попали по Санте: своя ракета, без перезарядки
+  if (santa && !santa.hit && Math.hypot(e.clientX - santa.x - santa.w / 2, e.clientY - santa.y - santa.h / 2) < santa.w * 0.6) {
+    santaRocket = santaRocket || { x: e.clientX, y: innerHeight };
+    return;
+  }
+  if (now < readyAt) return;
+  readyAt = now + COOLDOWN;
+  rockets.push({ x: e.clientX, y: innerHeight, end: e.clientY, hue: Math.random() * 360 });
+});
+
+// Санта пролетает один раз, когда таймер закончился. Нажмите на него — пасхалка!
+let santa = null, santaRocket = null, nextSanta = Infinity, trail = [];
+let messageUntil = 0;
+
+const SW = 340, SH = 130; // размер картинки с санями
+
+function makeSanta() {
+  const c = document.createElement('canvas');
+  c.width = SW;
+  c.height = SH;
+  const g = c.getContext('2d');
+  g.lineCap = 'round';
+  const oval = (x, y, rx, ry, color, turn = 0) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2);
+    g.fill();
+  };
+  const line = (points, width, color) => {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 4) g.quadraticCurveTo(...points.slice(i, i + 4));
+    g.stroke();
+  };
+  const reindeer = (x, y, nose) => {
+    line([x - 14, y + 8, x - 30, y + 18, x - 34, y + 34], 6, '#8a5a2b'); // ноги в прыжке
+    line([x - 8, y + 10, x - 12, y + 26, x - 22, y + 36], 6, '#a86f36');
+    line([x + 14, y + 8, x + 30, y + 14, x + 36, y + 30], 6, '#8a5a2b');
+    line([x + 8, y + 10, x + 16, y + 24, x + 28, y + 34], 6, '#a86f36');
+    oval(x, y, 24, 13, '#c4813f');
+    oval(x - 22, y - 5, 5, 7, '#fff4e0');               // хвост
+    line([x + 16, y - 2, x + 22, y - 14, x + 28, y - 22], 12, '#c4813f');
+    oval(x + 31, y - 25, 12, 9, '#d89550', 0.3);
+    line([x + 27, y - 32, x + 18, y - 48, x + 26, y - 58], 3, '#ffe2a8'); // рога
+    line([x + 22, y - 45, x + 14, y - 48, x + 12, y - 56], 3, '#ffe2a8');
+    line([x + 31, y - 32, x + 40, y - 46, x + 34, y - 58], 3, '#ffe2a8');
+    line([x + 36, y - 45, x + 44, y - 46, x + 46, y - 54], 3, '#ffe2a8');
+    oval(x + 34, y - 28, 2.5, 2.5, '#201008');
+    oval(x + 43, y - 22, nose ? 5 : 3, nose ? 5 : 3, nose ? '#ff2d2d' : '#3b2412');
+    line([x + 14, y - 8, x + 20, y + 2, x + 24, y + 8], 4, '#22c55e'); // ошейник
+  };
+  line([92, 82, 160, 108, 208, 68, 240, 90, 262, 66], 3, '#ffd56a'); // поводья
+  reindeer(196, 68, false);
+  reindeer(268, 62, true);
+  // мешок с подарками
+  oval(32, 58, 24, 27, '#8b5a2b', -0.3);
+  g.fillStyle = '#22c55e';
+  g.fillRect(24, 22, 15, 15);
+  g.fillStyle = '#3b82f6';
+  g.fillRect(40, 30, 13, 13);
+  // Санта
+  oval(76, 66, 19, 22, '#e11d2e');
+  line([78, 60, 94, 68, 104, 78], 9, '#e11d2e');       // рука
+  oval(105, 79, 5, 5, '#14532d');
+  oval(80, 40, 12, 12, '#f8c9a4');
+  oval(84, 52, 14, 11, '#ffffff');                    // борода
+  oval(84, 38, 2, 2, '#1f1020');
+  oval(91, 42, 4, 4, '#f08080');
+  g.fillStyle = '#e11d2e';                            // колпак
+  g.beginPath();
+  g.moveTo(68, 32);
+  g.quadraticCurveTo(76, 6, 50, 14);
+  g.quadraticCurveTo(66, 18, 66, 30);
+  g.lineTo(93, 33);
+  g.quadraticCurveTo(86, 10, 68, 14);
+  g.fill();
+  line([68, 31, 80, 27, 93, 32], 6, '#ffffff');
+  oval(50, 14, 6, 6, '#ffffff');
+  // сани
+  g.fillStyle = '#b91c1c';
+  g.beginPath();
+  g.moveTo(8, 66);
+  g.quadraticCurveTo(34, 88, 62, 74);
+  g.lineTo(96, 72);
+  g.quadraticCurveTo(122, 76, 124, 56);
+  g.quadraticCurveTo(140, 92, 108, 102);
+  g.lineTo(34, 102);
+  g.quadraticCurveTo(8, 96, 8, 66);
+  g.fill();
+  line([14, 76, 36, 94, 64, 82, 98, 82, 124, 78], 4, '#ffd56a');
+  line([34, 101, 34, 108, 34, 115], 5, '#f59e0b');
+  line([96, 101, 96, 108, 96, 115], 5, '#f59e0b');
+  line([14, 116, 70, 116, 120, 116, 146, 114, 136, 98], 5, '#ffd56a');
+
+  const data = g.getImageData(0, 0, SW, SH).data;
+  const out = document.createElement('canvas');
+  out.width = SW * 2;
+  out.height = SH * 2;
+  const o = out.getContext('2d');
+  o.scale(2, 2);
+  o.globalAlpha = 0.55;          // подложка, чтобы картинка была ясной
+  o.drawImage(c, 0, 0);
+  o.globalAlpha = 1;
+  o.font = 'bold 4.5px monospace';
+  for (let y = 0; y < SH; y += 3.5) {
+    for (let x = 0; x < SW; x += 2.8) {
+      const i = (Math.floor(y) * SW + Math.floor(x)) * 4;
+      if (data[i + 3] < 120) continue;
+      const bright = v => Math.min(255, Math.round(v * 1.2 + 25));
+      o.fillStyle = `rgb(${bright(data[i])},${bright(data[i + 1])},${bright(data[i + 2])})`;
+      o.fillText(Math.floor(Math.random() * 10), x, y + 3.5);
+    }
+  }
+  return out;
+}
+const santaImage = makeSanta();
+
+// ракета для Санты (нарисована носом вправо)
+function drawRocket(x, y, angle, now) {
+  const shape = (color, points) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    points.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.fill();
+  };
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const flame = 18 + Math.sin(now / 40) * 6; // огонь дрожит
+  shape('#ff7a18', [[-22, -8], [-22 - flame * 1.6, 0], [-22, 8]]);
+  shape('#ffe066', [[-22, -4], [-22 - flame, 0], [-22, 4]]);
+  shape('#2563eb', [[-22, -9], [-32, -20], [-6, -9]]);   // крылья
+  shape('#2563eb', [[-22, 9], [-32, 20], [-6, 9]]);
+  shape('#f1f5f9', [[-22, -10], [16, -10], [16, 10], [-22, 10]]); // корпус
+  shape('#dc2626', [[16, -10], [28, -6], [36, 0], [28, 6], [16, 10]]); // нос
+  ctx.fillStyle = '#38bdf8';                             // окно
+  ctx.beginPath();
+  ctx.arc(2, 0, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = 'bold 6px monospace';                       // цифры на корпусе
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#475569';
+  ctx.fillText('2027', -12, 2);
+  ctx.restore();
+}
+
+function drawSanta(now, W, H) {
+  const width = Math.min(SW, W * 0.75), height = width * SH / SW;
+  if (!santa && state === 'open' && now > nextSanta) {
+    nextSanta = Infinity; // только один раз
+    const y = H * 0.12;
+    santa = { x: -width, y, baseY: y, angle: 0, fall: 0, hit: false, w: width, h: height };
+  }
+  // звёздный след
+  trail = trail.filter(t => {
+    t.life -= 0.015;
+    t.y += 0.5;
+    ctx.font = `bold ${6 + t.life * 7}px monospace`;
+    ctx.fillStyle = `hsla(${t.hue}, 100%, 72%, ${Math.max(t.life, 0)})`;
+    ctx.fillText(t.d, t.x, t.y);
+    return t.life > 0;
+  });
+  if (santa) {
+    if (santa.hit) {             // кувырком вниз
+      santa.fall += 0.15;
+      santa.y += santa.fall;
+      santa.x += 1;
+      santa.angle += 0.12;
+    } else {
+      santa.x += (W + santa.w) / 210; // быстро: через весь экран за 3–4 секунды
+      santa.y = santa.baseY + Math.sin(now / 250) * 14;
+      santa.angle = Math.cos(now / 250) * 0.05;
+      for (let i = 0; i < 3; i++) {
+        trail.push({ x: santa.x + santa.w * 0.05, y: santa.y + santa.h * (0.5 + Math.random() * 0.4),
+                     life: 1, hue: [48, 48, 200, 330][Math.floor(Math.random() * 4)],
+                     d: Math.floor(Math.random() * 10) });
+      }
+    }
+    ctx.save();
+    ctx.translate(santa.x + santa.w / 2, santa.y + santa.h / 2);
+    ctx.rotate(santa.angle);
+    ctx.shadowColor = '#ffd56a';
+    ctx.shadowBlur = 18;
+    ctx.drawImage(santaImage, -santa.w / 2, -santa.h / 2, santa.w, santa.h);
+    ctx.restore();
+    if (santa.x > W + 20 || santa.y > H + 80) {
+      santa = null;
+      santaRocket = null;
+    }
+  }
+  if (santaRocket && santa) {    // особая ракета летит за Сантой
+    const tx = santa.x + santa.w / 2, ty = santa.y + santa.h / 2;
+    const dx = tx - santaRocket.x, dy = ty - santaRocket.y, dist = Math.hypot(dx, dy);
+    const speed = Math.max(H / 45, (W + santa.w) / 90);
+    if (dist <= speed) {
+      santa.hit = true;
+      santaRocket = null;
+      messageUntil = now + 3000;
+      [0, 45, 120].forEach(hue => explode(tx, ty, hue));
+    } else {
+      santaRocket.x += dx / dist * speed;
+      santaRocket.y += dy / dist * speed;
+      const angle = Math.atan2(dy, dx);
+      drawRocket(santaRocket.x, santaRocket.y, angle, now);
+      trail.push({ x: santaRocket.x - Math.cos(angle) * 36, y: santaRocket.y - Math.sin(angle) * 36,
+                   life: 0.6, hue: 25, d: Math.floor(Math.random() * 10) }); // дым из цифр
+    }
+  }
+  if (now < messageUntil) {
+    ctx.font = 'bold 18px system-ui';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffd56a';
+    ctx.fillText('🎅 Пасхалка!', W - 12, 28);
+  }
+}
+
+// салют из цифр
+function fireworks(now, W, H) {
+  if (state === 'open' && now > nextRocket) {
+    rockets.push({ x: W * (0.1 + Math.random() * 0.8), y: H, end: H * (0.1 + Math.random() * 0.4),
+                   hue: Math.random() * 360 });
+    nextRocket = now + 500 + Math.random() * 700;
+  }
+  ctx.font = 'bold 9px monospace';
+  rockets = rockets.filter(r => {
+    r.y -= H / 80;
+    ctx.fillStyle = `hsl(${r.hue}, 100%, 80%)`;
+    ctx.fillText(1, r.x, r.y);
+    ctx.fillText(1, r.x, r.y + 12);
+    if (r.y > r.end) return true;
+    explode(r.x, r.y, r.hue);
+    return false;
+  });
+  sparks = sparks.filter(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.98;
+    p.vy = p.vy * 0.98 + 0.03;
+    p.life -= 0.012;
+    ctx.fillStyle = `hsla(${p.hue}, 100%, 65%, ${Math.max(p.life, 0)})`;
+    ctx.fillText(p.d, p.x, p.y);
+    return p.life > 0;
+  });
+}
+
+function resize() {
+  scene.width = innerWidth;
+  scene.height = innerHeight;
+  snow = Array.from({ length: 180 }, () => ({
+    x: Math.random(), y: Math.random(), size: 4 + Math.random() * 6,
+    v: 0.0004 + Math.random() * 0.0012, d: Math.floor(Math.random() * 10)
+  }));
+}
+
+function animate() {
+  const now = performance.now();
+  const W = scene.width, H = scene.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+
+  for (const f of snow) {
+    f.y = (f.y + f.v) % 1;
+    ctx.font = `${f.size}px monospace`;
+    ctx.fillStyle = `rgba(255,255,255,${f.size / 14})`;
+    ctx.fillText(f.d, f.x * W, f.y * H);
+  }
+
+  if (state !== 'closed') {
+    fireworks(now, W, H);
+    drawSanta(now, W, H);
+    ctx.textAlign = 'center';
+  }
+
+  const top = (start.hidden ? text : start).getBoundingClientRect().bottom + 8;
+  const k = Math.min(W / AW, (H - top - 8) / AH);
+  if (k > 0) {
+    view = { x: (W - AW * k) / 2, y: H - AH * k - 8, k };
+    ctx.save();
+    ctx.translate((W - AW * k) / 2, H - AH * k - 8);
+    ctx.scale(k, k);
+    // ёлка плавно становится ярче, лампочки зажигаются по одной
+    const progress = state === 'open' ? Math.min((now - openedAt) / GLOW_TIME, 1) : 0;
+    if (state !== 'closed') {
+      ctx.globalAlpha = 0.45;
+      ctx.drawImage(dimArt, 0, 0);
+      ctx.globalAlpha = 0.45 * progress;
+      ctx.drawImage(art, 0, 0);
+    }
+    ctx.font = 'bold 5.5px monospace';
+    for (const [x, y, dim, lit, d] of cells) {
+      ctx.globalAlpha = 1;
+      if (progress < 1) { ctx.fillStyle = dim; ctx.fillText(d, x + 1.7, y + 4); }
+      if (progress > 0) { ctx.globalAlpha = progress; ctx.fillStyle = lit; ctx.fillText(d, x + 1.7, y + 4); }
+    }
+    ctx.globalAlpha = 1;
+    if (progress > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const l of bulbs) {
+        const on = Math.min(Math.max((progress - l.delay) * 8, 0), 1); // разгорается мягко
+        if (on > 0) glow(l.x, l.y, 9, l.hue, on * (0.75 + 0.25 * Math.sin(now / 450 + l.phase)));
+      }
+      glow(200, 45, 60, 48, progress * (0.55 + 0.1 * Math.sin(now / 700))); // звезда
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (state === 'open' && now - openedAt > GLOW_TIME) { // надпись возле подарков
+      const jump = Math.sin(now / 300) * 4;
+      ctx.font = 'bold 22px system-ui';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#030305';
+      ctx.strokeText('👇 Нажми на подарок 👇', AW / 2, 362 + jump);
+      ctx.fillStyle = '#ffd56a';
+      ctx.fillText('👇 Нажми на подарок 👇', AW / 2, 362 + jump);
+    }
+    ctx.restore();
+  }
+  if (state !== 'closed' && now < readyAt) { // сколько секунд ждать
+    ctx.font = 'bold 16px system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffd56a';
+    ctx.fillText(`Салют через ${Math.ceil((readyAt - now) / 1000)} с`, 12, 26);
+  }
+  requestAnimationFrame(animate);
+}
+
+const two = n => String(n).padStart(2, '0');
+
+// Старт: сразу показывает, что будет в 00:00. Назад: возвращает таймер.
+start.addEventListener('click', () => {
+  shift = shift ? 0 : OPEN - Date.now();
+  tick();
+});
+
+function tick() {
+  const now = Date.now() + shift;
+  const next = now < OPEN ? 'wait' : now < CLOSE ? 'open' : 'closed';
+
+  // кнопка видна только до настоящей полуночи
+  start.hidden = !SHOW_BUTTON || Date.now() >= OPEN;
+  start.textContent = shift ? '⟲ Назад' : '▶ Старт';
+
+  if (next !== state) {
+    state = next;
+    closeGift();
+    openedAt = performance.now();
+    document.querySelector('main').classList.toggle('appear', state === 'open');
+    rockets = [];
+    sparks = [];
+    nextRocket = 0;
+    readyAt = 0;
+    santa = santaRocket = null;
+    trail = [];
+    messageUntil = 0;
+    nextSanta = state === 'open' ? openedAt + 1000 : Infinity;
+    if (state === 'wait') {
+      title.textContent = 'До 2027 года осталось';
+      text.textContent = 'Время по Ташкенту';
+    }
+    if (state === 'open') {
+      title.textContent = '🎉 С Новым годом! 🎄';
+      timer.textContent = '2027';
+      text.textContent = 'Пусть этот год принесёт здоровье, радость и удачу!';
+    }
+    if (state === 'closed') {
+      title.textContent = 'Страница закрыта';
+      timer.textContent = '';
+      text.textContent = 'Время вышло.';
+    }
+    buildTree();
+  }
+
+  if (state === 'wait') {
+    const s = Math.ceil((OPEN - now) / 1000);
+    timer.textContent = `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+  }
+}
+
+addEventListener('resize', resize);
+resize();
+tick();
+animate();
+setInterval(tick, 200);
+</script>
+</body>
+</html>
